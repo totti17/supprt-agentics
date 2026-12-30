@@ -1,11 +1,11 @@
 <?php
 
+use App\Http\Controllers\AskController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
-Route::get('/', function () {
-    return Inertia::render('welcome');
-})->name('home');
+Route::get('/', [AskController::class, 'index'])->name('home');
+Route::post('/ask', [AskController::class, 'ask'])->name('ask');
 
 Route::middleware(['auth'])->group(function () {
     Route::get('dashboard', function () {
