@@ -16,6 +16,7 @@ class ChagptLLM implements LLM {
     private string $apiKey;
     private string $model = 'gpt-3.5-turbo';
     private array $conversationContext = [];
+    private string $lastThought = '';
     
     public function __construct(
         string $apiKey = 'demo',
@@ -43,6 +44,10 @@ class ChagptLLM implements LLM {
         }
     }
     
+    public function getLastThought(): string {
+        return $this->lastThought;
+    }
+
     public function decide(string $goal, array $history): Action {
         // Prepare the conversation
         $messages = $this->prepareMessages($goal, $history);
@@ -137,6 +142,7 @@ PROMPT;
         
         // Simulate ChatGPT's reasoning
         $thought = $this->simulateReasoning($goal, $history);
+        $this->lastThought = $thought;
         $this->log("💭 Thought: {$thought}\n");
         
         return $this->simulateDecision($goal, $history);
@@ -147,20 +153,20 @@ PROMPT;
 
         if (empty($history)) {
             if ($hasOrderId && (stripos($goal, 'create ticket') !== false || stripos($goal, 'إنشاء تذكرة') !== false || stripos($goal, 'افتح تذكرة') !== false) && stripos($goal, 'حالة') === false && stripos($goal, 'check') === false) {
-                return "Goal is to create a ticket directly. I should use createTicket.";
+                return 'السؤال يطلب إنشاء تذكرة مباشرة ← اختيار أداة createTicket';
             }
             if ($hasOrderId || stripos($goal, 'check order') !== false || stripos($goal, 'حالة الطلب') !== false) {
-                return "Goal is to check an order. I should start with getOrderStatus.";
+                return 'السؤال يستعلم عن حالة طلب ← اختيار أداة getOrderStatus';
             }
-            return "Goal asks for general or policy information. I should search the knowledge base.";
+            return 'السؤال استفسار عام أو عن السياسات ← البحث في قاعدة المعرفة searchKnowledgeBase';
         }
         
         $lastResult = end($history);
         if (str_contains($lastResult, 'LATE') && (stripos($goal, 'ticket') !== false || stripos($goal, 'تذكرة') !== false)) {
-            return "Order is late and goal mentions ticket. I should create a ticket.";
+            return 'الطلب متأخر والسؤال يطلب تذكرة ← استدعاء أداة createTicket';
         }
         
-        return "Required information retrieved. I should provide a clear final answer.";
+        return 'تم جمع المعلومات الكافية ← تجهيز الإجابة النهائية';
     }
     
     private function simulateDecision(string $goal, array $history): Action {
@@ -219,7 +225,8 @@ PROMPT;
             // Parse JSON response
             $data = json_decode($content, true);
             
-            echo "💭 ChatGPT Thought: " . ($data['thought'] ?? 'No thought provided') . "\n";
+            $this->lastThought = $data['thought'] ?? 'تحليل السؤال لتحديد الخطوة التالية';
+            $this->log("💭 ChatGPT Thought: {$this->lastThought}\n");
             
             if ($data['action']['type'] === 'final') {
                 return new FinalAction($data['action']['answer']);

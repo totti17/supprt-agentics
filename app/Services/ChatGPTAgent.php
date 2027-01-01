@@ -12,6 +12,7 @@ use App\Tools\Action\ToolAction;
  */
 class ChatGPTAgent {
     private array $history = [];
+    private array $trace = [];
     
     public function __construct(
         private LLM $llm,
@@ -20,46 +21,78 @@ class ChatGPTAgent {
         private TokenManager $tokenManager,
         private int $maxSteps = 10
     ) {}
+
+    public function getTrace(): array {
+        return $this->trace;
+    }
     
     public function run(string $goal): string {
-        echo "\n" . str_repeat("=", 60) . "\n";
-        echo "🎯 البداية مع الهدف : {$goal}\n";
-        echo "💰 الميزانية: \${$this->tokenManager->getRemainingBudget()}\n";
-        echo str_repeat("=", 60) . "\n";
+        $this->history = [];
+        $this->trace = [];
+
+        $this->log("\n" . str_repeat("=", 60) . "\n");
+        $this->log("🎯 البداية مع الهدف : {$goal}\n");
+        $this->log("💰 الميزانية: \${$this->tokenManager->getRemainingBudget()}\n");
+        $this->log(str_repeat("=", 60) . "\n");
         
         for ($step = 1; $step <= $this->maxSteps; $step++) {
-            echo "\n📋 الخطوة {$step}\n";
+            $this->log("\n📋 الخطوة {$step}\n");
             
             // Check budget before proceeding
             if ($this->tokenManager->getRemainingBudget() <= 0.01) {
-                echo "🚫 لا يوجد رصيد \n";
+                $this->log("🚫 لا يوجد رصيد \n");
                 break;
             }
             
             // THINK with ChatGPT
             $action = $this->llm->decide($goal, $this->history);
+            $thought = method_exists($this->llm, 'getLastThought')
+                ? $this->llm->getLastThought()
+                : 'تحليل السؤال لتحديد الخطوة التالية';
+
+            $this->trace[] = [
+                'step' => $step,
+                'phase' => 'think',
+                'tool' => null,
+                'summary' => $thought,
+            ];
             
             if ($action->type === 'final') {
-                echo "\n🏁 " . $action->answer . "\n";
+                $this->log("\n🏁 " . $action->answer . "\n");
                 $this->printSummary();
                 return $action->answer;
             }
             
             // ACT
-            echo "🔧 التنفيذ: {$action->name}('{$action->input}')\n";
+            $this->log("🔧 التنفيذ: {$action->name}('{$action->input}')\n");
+            $this->trace[] = [
+                'step' => $step,
+                'phase' => 'act',
+                'tool' => $action->name,
+                'summary' => "{$action->name}(\"{$action->input}\")",
+            ];
             $result = $this->execute($action->name, $action->input);
             
             // OBSERVE
-            echo "📊 النتيجة: " . substr($result, 0, 100) . "\n";
+            $this->log("📊 النتيجة: " . mb_substr($result, 0, 120) . "\n");
+            $this->trace[] = [
+                'step' => $step,
+                'phase' => 'observe',
+                'tool' => $action->name,
+                'summary' => mb_strlen($result) > 140 ? mb_substr($result, 0, 140) . '…' : $result,
+            ];
             $this->history[] = $result;
-            
-            // Small delay to simulate real-time processing
-            usleep(500000); // 0.5 seconds
         }
         
-        echo "\n⏰ Step limit reached\n";
+        $this->log("\n⏰ Step limit reached\n");
         $this->printSummary();
         return "Task incomplete after {$this->maxSteps} steps";
+    }
+
+    private function log(string $message): void {
+        if (PHP_SAPI === 'cli') {
+            echo $message;
+        }
     }
     
     private function execute(string $name, string $input): string {
@@ -94,6 +127,9 @@ class ChatGPTAgent {
     }
     
     private function printSummary(): void {
+        if (PHP_SAPI !== 'cli') {
+            return;
+        }
         $report = $this->tokenManager->getUsageReport();
         
         echo "\n" . str_repeat("=", 60) . "\n";

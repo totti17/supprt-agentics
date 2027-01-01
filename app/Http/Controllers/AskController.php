@@ -2,22 +2,26 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\CustomerSupportServices;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
-use App\Services\CustomerSupportServices;
+use App\Models\BotLog;
 
 class AskController extends Controller
 {
     public function __construct(
         private CustomerSupportServices $customerSupportServices
-    ){}
+    ) {}
+
     public function index(Request $request): Response
     {
         return Inertia::render('welcome', [
             'lastQuestion' => $request->session()->get('lastQuestion'),
             'answer' => $request->session()->get('answer'),
+            'steps' => $request->session()->get('steps', []),
+            'availableTools' => $this->customerSupportServices->getAvailableTools(),
         ]);
     }
 
@@ -33,28 +37,21 @@ class AskController extends Controller
         ]);
 
         $question = trim($validated['question']);
-        $answer = $this->generateAnswer($question);
-
+        $apiKey = (string) env('OPENAI_API_KEY', '');
+        $budget = (float) env('OPENAI_BUDGET_LIMIT', 5.0);
+        $start = microtime(true);
+        $result = $this->customerSupportServices->respondWithTrace($question, $apiKey, $budget);
+        $durationMs = (int) round((microtime(true) - $start) * 1000);
+        BotLog::create([
+            'question' => $question,
+            'answer' => $result['answer'],
+            'steps' => $result['steps'],
+            'response_time_ms' => $durationMs 
+        ]);
         return back()->with([
             'lastQuestion' => $question,
-            'answer' => $answer,
+            'answer' => $result['answer'],
+            'steps' => $result['steps'],
         ]);
-    }
-
-    private function generateAnswer(string $question): ?string
-    {
-        // Use token management version if OpenAI API key is configured
-        $apiKey = env('OPENAI_API_KEY', '');
-        
-        if (!empty($apiKey)) {
-            // Use ChatGPT with token management
-            $budget = env('OPENAI_BUDGET_LIMIT', 5.0);
-            $answers = $this->customerSupportServices->respondWithTokenManagement($question, $apiKey, $budget);
-        } else {
-            // Use simple version
-            $answers = $this->customerSupportServices->respond($question);
-        }
-
-        return $answers;
     }
 }

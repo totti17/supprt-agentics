@@ -23,6 +23,9 @@ class DatabaseSeeder extends Seeder
             ]
         );
 
-        $this->call(SupportDataSeeder::class);
+        $this->call([
+            // SupportDataSeeder::class,
+            AdminUserSeeder::class,
+        ]);
     }
 }

@@ -7,6 +7,8 @@ use App\Contracts\Approve;
 use App\Contracts\Tool; 
 
 class Agent {
+    private array $trace = [];
+
     public function __construct(
         private LLM $llm,
         private array $tools,
@@ -14,8 +16,13 @@ class Agent {
         private int $maxSteps = 5
     ) {}
 
+    public function getTrace(): array {
+        return $this->trace;
+    }
+
     public function run(string $goal): string {
         $history = [];
+        $this->trace = [];
 
         $this->log("\n" . str_repeat("=", 60) . "\n");
         $this->log("🎯 Starting Agent with Goal: {$goal}\n");
@@ -26,6 +33,16 @@ class Agent {
             
             // THINK with ChatGPT
             $action = $this->llm->decide($goal, $history); // think
+            $thought = method_exists($this->llm, 'getLastThought')
+                ? $this->llm->getLastThought()
+                : 'تحليل السؤال لتحديد الخطوة التالية';
+
+            $this->trace[] = [
+                'step' => $step,
+                'phase' => 'think',
+                'tool' => null,
+                'summary' => $thought,
+            ];
             
             if ($action->type === 'final') {
                 $this->log("\n🏁 " . $action->answer . "\n");
@@ -34,10 +51,22 @@ class Agent {
 
             // ACT
             $this->log("🔧 Executing: {$action->name}('{$action->input}')\n");
+            $this->trace[] = [
+                'step' => $step,
+                'phase' => 'act',
+                'tool' => $action->name,
+                'summary' => "{$action->name}(\"{$action->input}\")",
+            ];
             $result = $this->execute($action->name, $action->input); // act
             
             // OBSERVE
             $this->log("📊 Result: " . mb_substr($result, 0, 120) . "\n");
+            $this->trace[] = [
+                'step' => $step,
+                'phase' => 'observe',
+                'tool' => $action->name,
+                'summary' => mb_strlen($result) > 140 ? mb_substr($result, 0, 140) . '…' : $result,
+            ];
             $history[] = $result; // observe
         }
 

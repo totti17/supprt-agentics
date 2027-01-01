@@ -31,10 +31,15 @@ export interface SharedData {
 export interface User {
     id: number;
     name: string;
+    username: string | null;
+    phone: string | null;
+    profile_picture: string | null;
+    avatar?: string; // مهم نسيبها عشان app-header و user-info بيستخدموها
+    status: 'active' | 'inactive' | 'pending' | 'suspended';
+    group: 'admin' | 'user';
     email: string;
-    avatar?: string;
     email_verified_at: string | null;
     created_at: string;
     updated_at: string;
-    [key: string]: unknown; // This allows for additional properties...
+    [key: string]: unknown;
 }
